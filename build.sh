@@ -4,7 +4,7 @@
 #
 # Everything here is load-bearing; the why of each flag is in doc/backport-notes.md.
 #
-# Usage:  ./build.sh [tailscale-version|latest]  (default 1.106.4)
+# Usage:  ./build.sh [tailscale-version|latest]  (default 1.106.2)
 # Env:
 #   MACOS_MIN deployment target: 10.9 (default) or 10.6 for Snow Leopard.
 #            10.6 also forces GOAMD64=v1 — SL Macs have Core 2 CPUs without
@@ -16,7 +16,7 @@
 #   SMOKE_HOST optional ssh host to run the smoke-test binary on before building
 set -euo pipefail
 
-TSVER="${1:-1.106.4}"
+TSVER="${1:-1.106.2}"
 if [ "$TSVER" = latest ]; then
     # newest release GitHub marks as latest (stable track)
     TSVER=$(curl -fsSL https://api.github.com/repos/tailscale/tailscale/releases/latest \

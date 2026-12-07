@@ -4,7 +4,7 @@
 # self-contained — no MacPorts needed) + the launchd daemon, preserving any
 # existing state in /var/lib/tailscale.
 #
-# Usage: ./installer/build-pkg.sh [version]    (default 1.106.4)
+# Usage: ./installer/build-pkg.sh [version]    (default 1.106.2)
 #   MACOS_MIN=10.6  packages the GOAMD64=v1 flavor from out-macos10.6/ instead
 # Requires out/ (or out-macos10.6/) binaries from build.sh, and pkgbuild (Xcode CLT).
 #
@@ -13,7 +13,7 @@
 # Never touches /opt/local copies or /var/lib/tailscale state.
 set -euo pipefail
 
-TSVER="${1:-1.106.4}"
+TSVER="${1:-1.106.2}"
 MACOS_MIN="${MACOS_MIN:-10.9}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 STAGE="$ROOT/installer/stage"
