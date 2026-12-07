@@ -56,10 +56,14 @@ The daemon **must** keep `GODEBUG=x509usefallbackroots=1` in its environment
 ## Repo layout
 
 ```
-build.sh                            one-shot cross-compile
+build.sh                            one-shot cross-compile (+ audit)
+scripts/release.sh                  build + package both flavors into dist/<version>/
+scripts/audit.sh                    check binaries against what old Macs provide
+audit/symbols-10.{9,6}.txt          imported symbols reviewed for each target
 shim/stub.c                         C stubs for post-10.9 libSystem symbols
 shim/fetch-shim.sh                  fetch MacPorts legacy-support from the target
 patches/001-sign-buildtags.patch    drop 10.14+ keychain register-signing
+patches/002-peercred-legacy-kernels.patch  tolerate 10.6/10.7 kernels without peer creds
 patches/files/fallbackroots_darwin109.go   embed Mozilla roots, pure-Go TLS verify
 deploy/com.tailscale.tailscaled.plist      launchd service (with GODEBUG)
 deploy/install.sh                   remote install + join
@@ -79,9 +83,32 @@ audit against the hardware-proven 1.102.4 binaries adds only `arc4random`,
 `pthread_attr_destroy`, `sendmsg`, `socketpair` and `umask`, all present in
 10.6/10.9 libSystem. Not yet re-run on the target Macs.
 
-Upgrade path: re-run `./build.sh <new-version>`. If a newer Go drags in new
-post-10.9 symbols, the dyld error names the first one — extend `shim/stub.c`
-using the audit recipe in the notes.
+## Updating to a new Tailscale release
+
+```sh
+scripts/release.sh latest      # or a version: scripts/release.sh 1.108.2
+```
+
+That builds both flavors, audits them, and writes the two `.pkg` installers,
+the tarball and `SHA256SUMS` to `dist/<version>/`. Installing a newer pkg (or
+running the tarball's `install.sh`) over an older install upgrades it in
+place: same machine, same tailnet identity, state in `/var/lib/tailscale`
+untouched.
+
+The build stops on purpose when something needs a human:
+
+| Stop | Meaning | What to do |
+|---|---|---|
+| `patch 00N does not apply` | upstream changed the patched code | refresh the patch against the new source in `src/` |
+| `new imported symbols` | new Go/tailscale calls something the old Macs may lack | check it on the target (recipe in the notes); stub/shim it in `shim/stub.c`, or `scripts/audit.sh 10.9 --accept` if it exists there |
+| `new linked libraries` | a new framework/dylib dependency | check it exists on 10.9/10.6 |
+| `min macOS is …` | the deployment target got lost | check `MACOS_MIN` / `-mmacosx-version-min` flags |
+
+Then install on one old Mac first and check `tailscale status`, `tailscale
+ip -4` and a ping of its 100.x address from another device before rolling it
+out. Bump the default version in `build.sh`/`installer/build-pkg.sh`, rebuild
+`out-macos10.6/`, and add a line to the upgrade log in
+[doc/backport-notes.md](doc/backport-notes.md).
 
 Not affiliated with Tailscale. Patches here are for personal/legacy-hardware
 use; the modified binaries are unsupported upstream.

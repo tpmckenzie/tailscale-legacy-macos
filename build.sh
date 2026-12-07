@@ -4,7 +4,7 @@
 #
 # Everything here is load-bearing; the why of each flag is in doc/backport-notes.md.
 #
-# Usage:  ./build.sh [tailscale-version]        (default 1.106.4)
+# Usage:  ./build.sh [tailscale-version|latest]  (default 1.106.4)
 # Env:
 #   MACOS_MIN deployment target: 10.9 (default) or 10.6 for Snow Leopard.
 #            10.6 also forces GOAMD64=v1 — SL Macs have Core 2 CPUs without
@@ -17,6 +17,13 @@
 set -euo pipefail
 
 TSVER="${1:-1.106.4}"
+if [ "$TSVER" = latest ]; then
+    # newest release GitHub marks as latest (stable track)
+    TSVER=$(curl -fsSL https://api.github.com/repos/tailscale/tailscale/releases/latest \
+        | sed -n 's/.*"tag_name": *"v\([0-9.]*\)".*/\1/p')
+    [ -n "$TSVER" ] || { echo "could not resolve latest tailscale release"; exit 1; }
+    echo "latest tailscale release: $TSVER"
+fi
 MACOS_MIN="${MACOS_MIN:-10.9}"
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
@@ -124,4 +131,6 @@ for cmd in tailscaled tailscale; do
         -o "$OUTDIR/$cmd" "./cmd/$cmd"
 done
 
-echo "OK → $OUTDIR/ (copy to /opt/local/bin on the target; see deploy/)"
+"$ROOT/scripts/audit.sh" "$MACOS_MIN" \
+    || { echo "built, but the audit above needs review before shipping"; exit 1; }
+echo "OK → $OUTDIR/ (package with installer/build-pkg.sh, or scripts/release.sh for everything)"

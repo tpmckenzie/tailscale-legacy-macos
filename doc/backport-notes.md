@@ -196,3 +196,18 @@ exists there too.
   object min-version stamp; the binary's `LC_VERSION_MIN_MACOSX` stays 10.9/10.6.
 - build.sh now fails when a patch neither applies nor is already applied,
   and writes the 10.6 flavor straight to `out-macos10.6/`.
+- New `scripts/audit.sh` runs at the end of every build and turns the
+  manual nm recipe above into a gate: imports are diffed against
+  `audit/symbols-<min>.txt` (the hardware-proven 1.102.4 imports plus the
+  five reviewed above), linked libraries against the known five, and the
+  Mach-O min version is checked. `scripts/release.sh` builds and packages
+  everything into `dist/<version>/`.
+- In-place upgrade confirmed: installing the 1.106.4 pkg over an existing
+  install on macOS 12.7.6 kept the node (reported by the operator).
+- Packaging on a macOS 27 build host: every built file carries a `com.apple.provenance`
+  xattr that cannot be removed, so `pkgutil --payload-files` lists `._*`
+  entries. They are AppleDouble xattr records, not files: Installer folds
+  them back into xattrs on extraction. The tarball is written with
+  `--no-xattrs` so old `tar` never sees them.
+- `pkgbuild` prints `write: Permission denied` a few times on this host;
+  the package is still written complete (check with `pkgutil --payload-files`).
