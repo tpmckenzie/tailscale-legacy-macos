@@ -180,3 +180,19 @@ covers a lot). The audit method above is the workflow: build hello → run →
 read the dyld error → stub/shim → repeat, then cross-check with the nm delta.
 The MacPorts `go-1.17` port also builds on 10.6, so the on-box fallback path
 exists there too.
+
+## Upgrade log
+
+### 1.106.4 / Go 1.27.4 (2026-12-07)
+
+- go.mod now requires Go 1.27.4; build.sh's toolchain auto-switch handles it.
+- Patches 001 and 002 apply cleanly; `fallbackroots_darwin109.go` compiles unchanged.
+- `nm -u` delta against the 1.102.4 release binaries (both flavors): only
+  `arc4random`, `pthread_attr_destroy`, `sendmsg`, `socketpair`, `umask`,
+  all in libSystem since 10.0-era. No new framework symbols, no new dylibs.
+- 10.6 (GOAMD64=v1) build has fewer POPCNT/CRC32 sites than the proven
+  1.102.4 build (216 vs 237 in tailscaled), all inside CPU-dispatched code.
+- The linker warning "go.o built for newer macOS version (13.0)" is Go's own
+  object min-version stamp; the binary's `LC_VERSION_MIN_MACOSX` stays 10.9/10.6.
+- build.sh now fails when a patch neither applies nor is already applied,
+  and writes the 10.6 flavor straight to `out-macos10.6/`.

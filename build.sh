@@ -4,7 +4,7 @@
 #
 # Everything here is load-bearing; the why of each flag is in doc/backport-notes.md.
 #
-# Usage:  ./build.sh [tailscale-version]        (default 1.102.4)
+# Usage:  ./build.sh [tailscale-version]        (default 1.106.4)
 # Env:
 #   MACOS_MIN deployment target: 10.9 (default) or 10.6 for Snow Leopard.
 #            10.6 also forces GOAMD64=v1 — SL Macs have Core 2 CPUs without
@@ -16,13 +16,14 @@
 #   SMOKE_HOST optional ssh host to run the smoke-test binary on before building
 set -euo pipefail
 
-TSVER="${1:-1.102.4}"
+TSVER="${1:-1.106.4}"
 MACOS_MIN="${MACOS_MIN:-10.9}"
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
 
 AMD64_LEVEL=v2
-[ "$MACOS_MIN" = 10.6 ] && AMD64_LEVEL=v1
+OUTDIR="$ROOT/out"
+[ "$MACOS_MIN" = 10.6 ] && { AMD64_LEVEL=v1; OUTDIR="$ROOT/out-macos10.6"; }
 export GOAMD64="$AMD64_LEVEL"
 
 # --- prerequisites -----------------------------------------------------------
@@ -52,17 +53,25 @@ fi
 cd "$SRC"
 
 # --- apply patches -----------------------------------------------------------
+# A patch that neither applies nor is already applied means upstream moved
+# under it: stop instead of silently building an unpatched binary.
+apply_patch() {
+    local p="$ROOT/patches/$1"
+    if git apply --check "$p" 2>/dev/null; then
+        git apply "$p"
+    elif git apply --reverse --check "$p" 2>/dev/null; then
+        echo "patch $1 already applied"
+    else
+        echo "patch $1 does not apply to tailscale $TSVER — refresh it"; exit 1
+    fi
+}
 # 1) drop enterprise keychain register-signing (needs 10.14+ Security.framework;
 #    unused on standard tailnets)
-git apply --check "$ROOT/patches/001-sign-buildtags.patch" 2>/dev/null \
-    && git apply "$ROOT/patches/001-sign-buildtags.patch" \
-    || echo "patch 001 already applied or tree dirty — skipping"
+apply_patch 001-sign-buildtags.patch
 
 # 1b) tolerate kernels without unix-socket peer credentials (macOS 10.6/10.7):
 #     ENOTSUP from LOCAL_PEERCRED/LOCAL_PEERPID must not 401 every CLI call
-git apply --check "$ROOT/patches/002-peercred-legacy-kernels.patch" 2>/dev/null \
-    && git apply "$ROOT/patches/002-peercred-legacy-kernels.patch" \
-    || echo "patch 002 already applied or tree dirty — skipping"
+apply_patch 002-peercred-legacy-kernels.patch
 
 # 2) pure-Go TLS root verification (crypto/x509's system verifier needs 10.14+)
 cp "$ROOT/patches/files/fallbackroots_darwin109.go" cmd/tailscaled/
@@ -108,11 +117,11 @@ if [ -n "${SMOKE_HOST:-}" ]; then
 fi
 
 # --- build -------------------------------------------------------------------
-mkdir -p "$ROOT/out"
+mkdir -p "$OUTDIR"
 for cmd in tailscaled tailscale; do
     echo "== building $cmd =="
     env $ENVC "$GO" build -tags darwin_10_9 -buildmode=exe -ldflags "$LDFLAGS" \
-        -o "$ROOT/out/$cmd" "./cmd/$cmd"
+        -o "$OUTDIR/$cmd" "./cmd/$cmd"
 done
 
-echo "OK → $ROOT/out/ (copy to /opt/local/bin on the target; see deploy/)"
+echo "OK → $OUTDIR/ (copy to /opt/local/bin on the target; see deploy/)"

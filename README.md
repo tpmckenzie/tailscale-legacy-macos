@@ -4,7 +4,7 @@ Run a **current Tailscale client natively on ancient macOS** — proven on OS X
 10.9 Mavericks (2013), joining a 2026 tailscale.com tailnet as a first-class
 node (WireGuard tunnel, `tailscale up --authkey`, MagicDNS, the works).
 
-Built and tested with tailscale **1.102.4** / Go **1.26.6** targeting
+Built with tailscale **1.106.4** / Go **1.27.4** (first proven on hardware with 1.102.4 / Go 1.26.6) targeting
 `darwin/amd64`, deploying from a modern Mac (arm64, Xcode clang).
 
 ## Why this exists
@@ -26,7 +26,7 @@ current tailscale runs fine — 17 years of OS underneath, zero spoofing.
 to the old Mac, then either:
 
 ```sh
-# .pkg (GUI Installer, or:)          sudo installer -pkg tailscale-1.102.4-macos10.9.pkg -target /
+# .pkg (GUI Installer, or:)          sudo installer -pkg tailscale-1.106.4-macos10.9.pkg -target /
 # tarball:                           tar xzf …tar.gz && cd … && sudo AUTHKEY=tskey-… ./install.sh
 # Snow Leopard (Core 2 CPUs):        use the *-macos10.6.pkg — GOAMD64=v1 flavor
 ```
@@ -39,7 +39,7 @@ an auth key in the same step. Remove with `scripts/uninstall.sh`.
 
 ```sh
 ./shim/fetch-shim.sh old-mac          # once: pull MacPorts' compat lib from the target
-./build.sh 1.102.4                       # → out/tailscale{,d}
+./build.sh 1.106.4                       # → out/tailscale{,d}  (MACOS_MIN=10.6 → out-macos10.6/)
 ./installer/build-pkg.sh                 # optional: flat .pkg
 ./deploy/install.sh old-mac tskey-auth-...   # remote install + launchd + join
 ```
@@ -73,6 +73,11 @@ doc/backport-notes.md               the full how-it-works + audit method
 |---|---|
 | OS X 10.9 Mavericks (x86_64) | ✅ 1.102.4 running, joined, p2p verified |
 | OS X 10.6 Snow Leopard | ✅ 1.102.4 running (Core 2 Duo, GOAMD64=v1), joined on real hardware — needs 4 extra stubs + peercred patch (below) |
+
+1.106.4 (Go 1.27.4) builds with no new patches or stubs: the undefined-symbol
+audit against the hardware-proven 1.102.4 binaries adds only `arc4random`,
+`pthread_attr_destroy`, `sendmsg`, `socketpair` and `umask`, all present in
+10.6/10.9 libSystem. Not yet re-run on the target Macs.
 
 Upgrade path: re-run `./build.sh <new-version>`. If a newer Go drags in new
 post-10.9 symbols, the dyld error names the first one — extend `shim/stub.c`
