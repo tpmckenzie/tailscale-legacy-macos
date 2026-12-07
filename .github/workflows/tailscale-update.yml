@@ -26,7 +26,7 @@ concurrency:
 
 jobs:
   check:
-    runs-on: macos-15
+    runs-on: macos-15-intel   # arm64 pool was starved (2026-12-07); we build x86_64 anyway
     timeout-minutes: 60
     env:
       GH_TOKEN: ${{ github.token }}
