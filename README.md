@@ -60,6 +60,7 @@ build.sh                            one-shot cross-compile (+ audit)
 scripts/release.sh                  build + package both flavors into dist/<version>/
 scripts/audit.sh                    check binaries against what old Macs provide
 audit/symbols-10.{9,6}.txt          imported symbols reviewed for each target
+.github/workflows/tailscale-update.yml   daily check for new tailscale releases
 shim/stub.c                         C stubs for post-10.9 libSystem symbols
 shim/fetch-shim.sh                  fetch MacPorts legacy-support from the target
 patches/001-sign-buildtags.patch    drop 10.14+ keychain register-signing
@@ -103,6 +104,11 @@ The build stops on purpose when something needs a human:
 | `new imported symbols` | new Go/tailscale calls something the old Macs may lack | check it on the target (recipe in the notes); stub/shim it in `shim/stub.c`, or `scripts/audit.sh 10.9 --accept` if it exists there |
 | `new linked libraries` | a new framework/dylib dependency | check it exists on 10.9/10.6 |
 | `min macOS is …` | the deployment target got lost | check `MACOS_MIN` / `-mmacosx-version-min` flags |
+
+The `tailscale-update` GitHub Action does this daily on a macOS runner: a
+new release that passes the audit becomes a PR (`update-<version>`, release
+files attached to the run as an artifact); one that stops becomes an issue
+with the log. It can also be run by hand from the Actions tab with a version.
 
 Then install on one old Mac first and check `tailscale status`, `tailscale
 ip -4` and a ping of its 100.x address from another device before rolling it

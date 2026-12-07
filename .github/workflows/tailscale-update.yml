@@ -1,0 +1,116 @@
+# Watches for new Tailscale releases. When one appears, builds and audits
+# both flavors with scripts/release.sh:
+#   - pass: opens a PR bumping the default version (+ rebuilt 10.6 binaries)
+#           and attaches the pkgs/tarball as a workflow artifact;
+#   - fail: opens an issue with the log tail (patch refresh or symbol review).
+# Nothing ships until a human tests a pkg on an old Mac and merges.
+name: tailscale-update
+
+on:
+  schedule:
+    - cron: "17 14 * * *"   # daily, 07:17 Denver (MST)
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "tailscale version to build (blank = latest release)"
+        required: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: tailscale-update
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve versions
+        id: ver
+        run: |
+          current=$(sed -n 's/^TSVER="\${1:-\([0-9.]*\)}"$/\1/p' build.sh)
+          want="${{ inputs.version }}"
+          [ -n "$want" ] || want=$(gh release view -R tailscale/tailscale --json tagName -q .tagName | sed 's/^v//')
+          echo "current=$current want=$want"
+          echo "current=$current" >> "$GITHUB_OUTPUT"
+          echo "want=$want" >> "$GITHUB_OUTPUT"
+          skip=false
+          if [ "$want" = "$current" ]; then
+            skip=true
+          elif git ls-remote --exit-code --heads origin "update-$want" >/dev/null; then
+            echo "branch update-$want already exists"; skip=true
+          elif [ -n "$(gh issue list --state open --search "in:title \"tailscale $want build needs review\"" --json number -q '.[].number')" ]; then
+            echo "open issue for $want already exists"; skip=true
+          fi
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-go@v5
+        if: steps.ver.outputs.skip == 'false'
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Build, audit and package
+        id: build
+        if: steps.ver.outputs.skip == 'false'
+        run: |
+          set -o pipefail
+          scripts/release.sh "${{ steps.ver.outputs.want }}" 2>&1 \
+            | grep -v 'no platform load command' | tee build.log
+
+      - name: Upload release files
+        if: steps.ver.outputs.skip == 'false' && steps.build.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tailscale-${{ steps.ver.outputs.want }}-legacy-macos
+          path: dist/${{ steps.ver.outputs.want }}/
+          retention-days: 30
+
+      - name: Open PR
+        if: steps.ver.outputs.skip == 'false' && steps.build.outcome == 'success'
+        run: |
+          old="${{ steps.ver.outputs.current }}"; new="${{ steps.ver.outputs.want }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+          git switch -c "update-$new"
+          sed -i '' "s/TSVER=\"\${1:-$old}\"/TSVER=\"\${1:-$new}\"/; s/(default $old)/(default $new)/" \
+            build.sh installer/build-pkg.sh
+          git add build.sh installer/build-pkg.sh out-macos10.6/
+          git commit -m "chore: update to tailscale $new"
+          git push origin "update-$new"
+          gofrom=$(grep -m1 'go version' build.log || true)
+          {
+            echo "Tailscale **$new** built and passed the audit for both flavors (patches applied, no unreviewed symbols or libraries)."
+            echo
+            echo "Release files: workflow artifact on [this run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)."
+            echo
+            echo "Before merging:"
+            echo "- [ ] install the 10.9 pkg on an old Mac over the current install; check \`tailscale status\`, \`tailscale ip -4\`, ping its 100.x address"
+            echo "- [ ] same for the 10.6 pkg on the Snow Leopard Mac"
+            echo "- [ ] add a line to the upgrade log in doc/backport-notes.md and the README status"
+            echo
+            echo '```'; tail -25 build.log; echo '```'
+          } > pr.md
+          gh pr create --base main --head "update-$new" \
+            --title "chore: update to tailscale $new" --body-file pr.md
+
+      - name: Open issue on failure
+        if: failure() && steps.ver.outputs.skip == 'false' && steps.build.outcome == 'failure'
+        run: |
+          new="${{ steps.ver.outputs.want }}"
+          {
+            echo "The automatic build of tailscale **$new** stopped. See the README section \"Updating to a new Tailscale release\" for what each stop means."
+            echo
+            echo "[Run log]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
+            echo
+            echo '```'; grep -E 'FAIL|does not apply|^  _|error' build.log | head -40; echo '---'; tail -30 build.log; echo '```'
+          } > issue.md
+          gh issue create --title "tailscale $new build needs review" --body-file issue.md
